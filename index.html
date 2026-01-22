@@ -6,32 +6,340 @@
     <title>My Notes App</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
-        body { font-family: sans-serif; background: var(--tg-theme-bg-color); color: var(--tg-theme-text-color); padding: 20px; }
-        input { width: 80%; padding: 10px; border-radius: 8px; border: 1px solid #ccc; }
-        button { padding: 10px; background: var(--tg-theme-button-color); color: var(--tg-theme-button-text-color); border: none; border-radius: 8px; cursor: pointer; }
-        .note { background: rgba(0,0,0,0.1); padding: 10px; margin-top: 10px; border-radius: 5px; }
+        :root {
+            --tg-theme-bg-color: #0f0f0f;
+            --tg-theme-text-color: #ffffff;
+            --tg-theme-button-color: #2481cc;
+            --tg-theme-button-text-color: #ffffff;
+            --note-bg: rgba(255, 255, 255, 0.1);
+            --border-color: rgba(255, 255, 255, 0.2);
+        }
+        
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; 
+            background: var(--tg-theme-bg-color); 
+            color: var(--tg-theme-text-color); 
+            padding: 20px;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        
+        h2 { 
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .input-container {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        input { 
+            flex: 1;
+            padding: 12px 16px; 
+            border-radius: 10px; 
+            border: 1px solid var(--border-color);
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--tg-theme-text-color);
+            font-size: 16px;
+        }
+        
+        input:focus {
+            outline: none;
+            border-color: var(--tg-theme-button-color);
+        }
+        
+        button { 
+            padding: 12px 16px; 
+            background: var(--tg-theme-button-color); 
+            color: var(--tg-theme-button-text-color); 
+            border: none; 
+            border-radius: 10px; 
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 500;
+            transition: opacity 0.2s;
+        }
+        
+        button:hover {
+            opacity: 0.9;
+        }
+        
+        button.secondary {
+            background: rgba(255, 255, 255, 0.1);
+        }
+        
+        button.danger {
+            background: #d32f2f;
+        }
+        
+        .notes-container {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        
+        .note {
+            background: var(--note-bg);
+            padding: 16px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            animation: fadeIn 0.3s ease;
+        }
+        
+        .note-content {
+            margin: 0;
+            word-break: break-word;
+            line-height: 1.5;
+        }
+        
+        .note-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+            justify-content: flex-end;
+        }
+        
+        .note-actions button {
+            padding: 6px 12px;
+            font-size: 14px;
+        }
+        
+        .note.editing {
+            border-color: var(--tg-theme-button-color);
+            background: rgba(36, 129, 204, 0.1);
+        }
+        
+        .edit-input {
+            width: 100%;
+            margin-bottom: 12px;
+            padding: 8px 12px;
+            font-size: 16px;
+            line-height: 1.5;
+        }
+        
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: rgba(255, 255, 255, 0.5);
+        }
+        
+        .empty-state i {
+            font-size: 48px;
+            margin-bottom: 16px;
+            display: block;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: var(--tg-theme-button-color);
+            color: white;
+            padding: 12px 20px;
+            border-radius: 10px;
+            animation: slideIn 0.3s ease, fadeOut 0.3s ease 2s forwards;
+            z-index: 1000;
+        }
+        
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        
+        @keyframes fadeOut {
+            to { opacity: 0; transform: translateX(100%); }
+        }
     </style>
 </head>
 <body>
-    <h2>Мои заметки 📝</h2>
-    <input type="text" id="noteInput" placeholder="Что планируем?">
-    <button onclick="addNote()">+</button>
-    <div id="notesList"></div>
-
+    <h2>📝 Мои заметки</h2>
+    
+    <div class="input-container">
+        <input type="text" id="noteInput" placeholder="Что планируем?" onkeypress="handleKeyPress(event)">
+        <button onclick="addNote()">Добавить</button>
+    </div>
+    
+    <div id="notesList" class="notes-container"></div>
+    
     <script>
         const tg = window.Telegram.WebApp;
-        tg.expand(); // Разворачивает окно на весь экран
-
+        tg.expand();
+        tg.BackButton.hide();
+        
+        let notes = [];
+        let editingNoteId = null;
+        
+        // Загрузка заметок из локального хранилища
+        function loadNotes() {
+            const saved = localStorage.getItem('telegram_notes');
+            if (saved) {
+                notes = JSON.parse(saved);
+            }
+            renderNotes();
+        }
+        
+        // Сохранение заметок в локальное хранилище
+        function saveNotes() {
+            localStorage.setItem('telegram_notes', JSON.stringify(notes));
+        }
+        
+        // Добавление новой заметки
         function addNote() {
             const input = document.getElementById('noteInput');
-            if (input.value.trim() === "") return;
+            const text = input.value.trim();
             
-            const div = document.createElement('div');
-            div.className = 'note';
-            div.innerText = input.value;
-            document.getElementById('notesList').appendChild(div);
+            if (text === "") {
+                showNotification("Введите текст заметки");
+                return;
+            }
+            
+            const note = {
+                id: Date.now(),
+                text: text,
+                date: new Date().toLocaleDateString('ru-RU')
+            };
+            
+            notes.unshift(note); // Добавляем в начало
+            saveNotes();
+            renderNotes();
+            
             input.value = "";
+            input.focus();
+            showNotification("Заметка добавлена");
         }
+        
+        // Удаление заметки
+        function deleteNote(id) {
+            if (confirm("Удалить эту заметку?")) {
+                notes = notes.filter(note => note.id !== id);
+                saveNotes();
+                renderNotes();
+                showNotification("Заметка удалена");
+            }
+        }
+        
+        // Начало редактирования заметки
+        function startEditNote(id) {
+            editingNoteId = id;
+            renderNotes();
+        }
+        
+        // Сохранение отредактированной заметки
+        function saveEditedNote(id) {
+            const input = document.querySelector(`#edit-${id}`);
+            const text = input.value.trim();
+            
+            if (text === "") {
+                showNotification("Заметка не может быть пустой");
+                return;
+            }
+            
+            const noteIndex = notes.findIndex(note => note.id === id);
+            if (noteIndex !== -1) {
+                notes[noteIndex].text = text;
+                notes[noteIndex].date = new Date().toLocaleDateString('ru-RU') + " (изменено)";
+                saveNotes();
+                editingNoteId = null;
+                renderNotes();
+                showNotification("Заметка сохранена");
+            }
+        }
+        
+        // Отмена редактирования
+        function cancelEdit() {
+            editingNoteId = null;
+            renderNotes();
+        }
+        
+        // Рендер списка заметок
+        function renderNotes() {
+            const container = document.getElementById('notesList');
+            
+            if (notes.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        📄
+                        <p>Заметок пока нет</p>
+                        <p>Добавьте свою первую заметку!</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            container.innerHTML = notes.map(note => {
+                if (editingNoteId === note.id) {
+                    return `
+                        <div class="note editing">
+                            <textarea id="edit-${note.id}" class="edit-input" rows="3">${note.text}</textarea>
+                            <div class="note-actions">
+                                <button onclick="saveEditedNote(${note.id})">Сохранить</button>
+                                <button class="secondary" onclick="cancelEdit()">Отмена</button>
+                            </div>
+                        </div>
+                    `;
+                }
+                
+                return `
+                    <div class="note">
+                        <p class="note-content">${note.text}</p>
+                        <div class="note-actions">
+                            <button class="secondary" onclick="startEditNote(${note.id})">✏️ Изменить</button>
+                            <button class="danger" onclick="deleteNote(${note.id})">🗑️ Удалить</button>
+                        </div>
+                        <small style="color: rgba(255,255,255,0.5); font-size: 12px; margin-top: 8px; display: block;">
+                            ${note.date}
+                        </small>
+                    </div>
+                `;
+            }).join('');
+        }
+        
+        // Ввод с клавиши Enter
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                addNote();
+            }
+        }
+        
+        // Показать уведомление
+        function showNotification(message) {
+            const existing = document.querySelector('.notification');
+            if (existing) existing.remove();
+            
+            const notification = document.createElement('div');
+            notification.className = 'notification';
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                if (notification.parentNode) {
+                    notification.remove();
+                }
+            }, 2300);
+        }
+        
+        // Инициализация приложения
+        document.addEventListener('DOMContentLoaded', () => {
+            loadNotes();
+            document.getElementById('noteInput').focus();
+        });
+        
+        // Обработка кнопки "Назад" в Telegram
+        tg.onEvent('backButtonClicked', () => {
+            if (editingNoteId !== null) {
+                cancelEdit();
+                tg.BackButton.hide();
+            }
+        });
     </script>
 </body>
 </html>
